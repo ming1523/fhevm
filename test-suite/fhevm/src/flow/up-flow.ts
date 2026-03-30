@@ -1788,7 +1788,7 @@ export const status = async () => {
     { allowFailure: true },
   );
   if (ps.code !== 0) {
-    throw new PreflightError(ps.stderr.trim() || "docker ps failed");
+    throw new PreflightError(`Docker unavailable: ${ps.stderr.trim() || "docker ps failed"}`);
   }
   if (!ps.stdout.trim()) {
     if (state) {
@@ -1811,7 +1811,7 @@ export const logs = async (service: string | undefined, options: { follow: boole
     );
   const running = await list(false);
   if (running.code !== 0) {
-    throw new PreflightError(running.stderr.trim() || "docker ps failed");
+    throw new PreflightError(`Docker unavailable: ${running.stderr.trim() || "docker ps failed"}`);
   }
   const pickContainers = (stdout: string) =>
     stdout
@@ -1825,7 +1825,7 @@ export const logs = async (service: string | undefined, options: { follow: boole
   if (requested && !hasRequestedMatch()) {
     const all = await list(true);
     if (all.code !== 0) {
-      throw new PreflightError(all.stderr.trim() || "docker ps -a failed");
+      throw new PreflightError(`Docker unavailable: ${all.stderr.trim() || "docker ps -a failed"}`);
     }
     containers = pickContainers(all.stdout);
   }
@@ -1840,9 +1840,19 @@ export const logs = async (service: string | undefined, options: { follow: boole
   }
   const container = !requested ? containers[0] : exactMatch ?? containers[0];
   if (!requested) {
-    console.log(`[logs] following ${container}`);
+    console.log(`[logs] ${options.follow ? "following" : "showing recent logs from"} ${container}`);
   }
-  await runStreaming(["docker", "logs", ...(options.follow ? ["--follow"] : []), "--tail", "200", container]);
+  if (!options.follow) {
+    const result = await run(["docker", "logs", "--tail", "200", container], { allowFailure: true });
+    if (result.code !== 0) {
+      throw new PreflightError(result.stderr.trim() || `docker logs failed for ${container}`);
+    }
+    if (result.stdout) {
+      process.stdout.write(result.stdout);
+    }
+    return;
+  }
+  await runStreaming(["docker", "logs", "--follow", "--tail", "200", container]);
 };
 
 /** Prints the bundled scenario catalog for operator discovery. */
