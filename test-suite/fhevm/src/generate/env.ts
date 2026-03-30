@@ -68,6 +68,12 @@ const updateContracts = (env: Record<string, string>, values: Record<string, str
   }
 };
 
+/** Provides non-empty metadata defaults for host-chain registration tasks. */
+const defaultHostChainMetadata = (chain: Pick<StackSpec["hostChains"][number], "name">, index: number) => ({
+  name: chain.name ?? `Host chain ${index}`,
+  website: `https://host-chain-${index}.com`,
+});
+
 /** Applies topology-driven values shared across generated component env files. */
 const applyTopologyEnv = (
   envs: Record<string, Record<string, string>>,
@@ -259,13 +265,14 @@ export const renderEnvMaps = async (
   for (let ci = 0; ci < plan.hostChains.length; ci += 1) {
     const chain = plan.hostChains[ci];
     const hostAddresses = state.discovery?.hosts[chain.key] ?? {};
+    const metadata = defaultHostChainMetadata(chain, ci);
     envs["gateway-sc"][`HOST_CHAIN_CHAIN_ID_${ci}`] = chain.chainId;
     envs["gateway-sc"][`HOST_CHAIN_FHEVM_EXECUTOR_ADDRESS_${ci}`] =
       hostAddresses.FHEVM_EXECUTOR_CONTRACT_ADDRESS ?? "";
     envs["gateway-sc"][`HOST_CHAIN_ACL_ADDRESS_${ci}`] =
       hostAddresses.ACL_CONTRACT_ADDRESS ?? "";
-    envs["gateway-sc"][`HOST_CHAIN_NAME_${ci}`] = chain.name ?? "";
-    envs["gateway-sc"][`HOST_CHAIN_WEBSITE_${ci}`] = "";
+    envs["gateway-sc"][`HOST_CHAIN_NAME_${ci}`] = metadata.name;
+    envs["gateway-sc"][`HOST_CHAIN_WEBSITE_${ci}`] = metadata.website;
   }
 
   // Extra chain infrastructure: host-node, host-sc, coprocessor, and test-suite env files.

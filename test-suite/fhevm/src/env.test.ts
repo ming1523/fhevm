@@ -1,0 +1,50 @@
+import path from "node:path";
+import { describe, expect, test } from "bun:test";
+
+import { renderEnvMaps } from "./generate/env";
+import { COMPONENTS, TEMPLATE_ENV_DIR } from "./layout";
+import { presetBundle } from "./resolve/target";
+import { stackSpecForState } from "./stack-spec/stack-spec";
+import { testDefaultScenario } from "./test-fixtures";
+import type { State } from "./types";
+import { readEnvFile } from "./utils/fs";
+
+const deriveWallet = async (_mnemonic: string, index: number) => ({
+  address: `0x${String(index + 1).padStart(40, "1")}`,
+  privateKey: `0x${String(index + 1).padStart(64, "2")}`,
+});
+
+describe("env", () => {
+  test("renders non-empty host-chain metadata defaults for multi-chain gateway registration", async () => {
+    const templateEnvs = Object.fromEntries(
+      await Promise.all(
+        COMPONENTS.map(async (component) => [
+          component,
+          await readEnvFile(path.join(TEMPLATE_ENV_DIR, `.env.${component}`)),
+        ]),
+      ),
+    ) as Record<string, Record<string, string>>;
+    const state: State = {
+      target: "latest-main",
+      lockPath: "/tmp/latest-main.json",
+      requiresGitHub: true,
+      versions: presetBundle("latest-main", "abcdef0", "latest-main.json"),
+      overrides: [],
+      scenario: testDefaultScenario({
+        hostChains: [
+          { key: "host", chainId: "12345", rpcPort: 8545 },
+          { key: "chain-b", chainId: "67890", rpcPort: 8547 },
+        ],
+      }),
+      completedSteps: [],
+      updatedAt: "2026-03-30T00:00:00.000Z",
+    };
+
+    const rendered = await renderEnvMaps({ discovery: undefined }, stackSpecForState(state), templateEnvs, deriveWallet);
+
+    expect(rendered.componentEnvs["gateway-sc"].HOST_CHAIN_NAME_0).toBe("Host chain 0");
+    expect(rendered.componentEnvs["gateway-sc"].HOST_CHAIN_WEBSITE_0).toBe("https://host-chain-0.com");
+    expect(rendered.componentEnvs["gateway-sc"].HOST_CHAIN_NAME_1).toBe("Host chain 1");
+    expect(rendered.componentEnvs["gateway-sc"].HOST_CHAIN_WEBSITE_1).toBe("https://host-chain-1.com");
+  });
+});
