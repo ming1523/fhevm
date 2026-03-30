@@ -4,7 +4,7 @@
 import fs from "node:fs/promises";
 
 import { ensureLockSnapshot, previewBundle, resolveBundle } from "../resolve/bundle-store";
-import { requiresMultichainAclAddress, validateBundleCompatibility } from "../compat/compat";
+import { assertSupportedBundleScenario, requiresMultichainAclAddress, validateBundleCompatibility } from "../compat/compat";
 import { driftDatabaseName } from "../drift";
 import { type ComposeDoc, generatedComposeComponents, loadMergedComposeDoc, resolvedComposeEnv, serviceNameList } from "../generate/compose";
 import { generateRuntime } from "../generate";
@@ -1543,6 +1543,7 @@ export const previewStateFromBundle = (
   scenario: State["scenario"],
 ): State => {
   assertSupportedTargetScenario(bundle.target, scenario);
+  assertSupportedBundleScenario({ versions: bundle, overrides: options.overrides, scenario });
   return {
     target: bundle.target,
     lockPath: "",
@@ -1563,6 +1564,7 @@ const bootstrapState = async (options: UpOptions) => {
   const resolved = await resolveBundle(options, process.env);
   console.log(`[resolve] bundle ready (${Math.round((Date.now() - resolveStarted) / 1000)}s)`);
   assertSupportedTargetScenario(resolved.bundle.target, scenario);
+  assertSupportedBundleScenario({ versions: resolved.bundle, overrides: options.overrides, scenario });
   await assertSchemaCompatibility(resolved.bundle, options.overrides, scenario, options.allowSchemaMismatch);
   await ensureLockSnapshot(resolved.lockPath, resolved.bundle);
   return {

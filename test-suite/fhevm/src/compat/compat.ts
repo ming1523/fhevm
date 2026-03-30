@@ -155,6 +155,11 @@ const requiresLegacyPauserTaskFlag = (version: string) =>
 
 type BundleIncompatibility = { severity: "error"; code: string; message: string };
 
+/** Detects whether the resolved bundle supports multi-chain listener/database topology. */
+const requiresLegacySingleChainCoprocessor = (state: CompatState) =>
+  versionLt(state.versions.env.COPROCESSOR_HOST_LISTENER_VERSION ?? "", [0, 12, 0], { unparsed: "modern" }) ||
+  versionLt(state.versions.env.COPROCESSOR_HOST_LISTENER_POLLER_VERSION ?? "", [0, 12, 0], { unparsed: "modern" });
+
 /** Evaluates the compatibility matrix against a resolved bundle. */
 export const validateBundleCompatibility = (state: Pick<CompatState, "versions">): BundleIncompatibility[] => {
   const issues: BundleIncompatibility[] = [];
@@ -170,6 +175,18 @@ export const validateBundleCompatibility = (state: Pick<CompatState, "versions">
     }
   }
   return issues;
+};
+
+/** Rejects multi-chain scenarios when the resolved coprocessor bundle predates multi-chain support. */
+export const assertSupportedBundleScenario = (state: CompatState) => {
+  const hostChains = "scenario" in state ? state.scenario.hostChains : state.coprocessor.hostChains;
+  if (hostChains.length <= 1 || !requiresLegacySingleChainCoprocessor(state)) {
+    return;
+  }
+  const hostListener = state.versions.env.COPROCESSOR_HOST_LISTENER_VERSION ?? "";
+  throw new Error(
+    `Multi-chain scenarios require coprocessor runtime >= v0.12.0; resolved COPROCESSOR_HOST_LISTENER_VERSION=${hostListener || "unknown"}.`,
+  );
 };
 
 /** Builds the compatibility policy that rendering and runtime should apply. */
