@@ -23,6 +23,9 @@ import { parseUpInput } from "./input/up";
 import { asBool, asString } from "./input/shared";
 const HELP_FLAGS = new Set(["--help", "-h"]);
 
+/** Resolves the effective follow mode for `logs`, including citty's `--no-follow` negation. */
+export const resolveLogsFollow = (args: Record<string, unknown>) => args.follow !== false;
+
 /** Shares the `up` command argument surface and execution for `deploy`. */
 const upCommandDefinition = {
   args: {
@@ -89,10 +92,10 @@ const root = defineCommand({
       meta: { name: "logs", description: "Follow container logs for a specified service, or the first running fhevm container." },
       args: {
         service: { type: "positional", description: "Container alias or service name to target.", required: false },
-        "no-follow": { type: "boolean", description: "Print recent logs and exit instead of following." },
+        follow: { type: "boolean", default: true, description: "Follow logs; pass --no-follow to print recent logs and exit." },
       },
       async run({ args }) {
-        await logs(asString(args.service), { follow: !asBool(args["no-follow"] ?? args.noFollow) });
+        await logs(asString(args.service), { follow: resolveLogsFollow(args) });
       },
     }),
     upgrade: defineCommand({

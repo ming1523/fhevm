@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { DEFAULT_GATEWAY_RPC_PORT, DEFAULT_HOST_RPC_PORT, MINIO_PORT, TEST_SUITE_CONTAINER } from "./layout";
 import { buildTestContainerArgs } from "./commands/test";
 import { resumeOptionConflicts, shouldShowResumeHint } from "./flow/up-flow";
+import { resolveLogsFollow } from "./cli";
 import { testDefaultScenario } from "./test-fixtures";
 import type { State } from "./types";
 
@@ -165,7 +166,14 @@ describe("cli", () => {
     expect(result.code).toBe(0);
     expect(output).toContain("fhevm-cli logs");
     expect(output).toContain("[SERVICE]");
+    expect(output).toContain("--no-follow");
     expect(output).toContain("first running fhevm container");
+  });
+
+  test("resolves logs follow mode from citty's negated boolean", () => {
+    expect(resolveLogsFollow({})).toBe(true);
+    expect(resolveLogsFollow({ follow: true })).toBe(true);
+    expect(resolveLogsFollow({ follow: false })).toBe(false);
   });
 
   test("places extra docker exec flags before the test container", () => {
