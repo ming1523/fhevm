@@ -28,13 +28,31 @@ export const run = async (argv: string[], options: RunOptions = {}): Promise<Run
         code: 1,
       };
     }
-    throw new CommandError(argv, 1, error instanceof Error ? error.message : String(error));
+      throw new CommandError(argv, 1, error instanceof Error ? error.message : String(error));
   }
+  let timedOut = false;
+  const timer =
+    options.timeoutMs && options.timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          proc.kill();
+        }, options.timeoutMs)
+      : undefined;
   const [stdout, stderr, code] = await Promise.all([
     readPipe(proc.stdout),
     readPipe(proc.stderr),
     proc.exited,
   ]);
+  if (timer) {
+    clearTimeout(timer);
+  }
+  if (timedOut) {
+    const message = `${argv.join(" ")} timed out after ${options.timeoutMs}ms`;
+    if (options.allowFailure) {
+      return { stdout, stderr: message, code: 124 };
+    }
+    throw new CommandError(argv, 124, message);
+  }
   if (code !== 0 && !options.allowFailure) {
     throw new CommandError(argv, code, (stderr || stdout).trim());
   }

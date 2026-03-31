@@ -7,6 +7,7 @@ import { run } from "../utils/process";
 const FHEVM_REPO = "zama-ai/fhevm";
 const GITOPS_REPO = "zama-zws/gitops";
 const GH_OWNER = "zama-ai";
+const GH_API_TIMEOUT_MS = 20_000;
 
 /** Rewrites raw `gh` failures into actionable user-facing guidance. */
 const explainGitHubCliError = (message: string): string => {
@@ -20,13 +21,16 @@ const explainGitHubCliError = (message: string): string => {
   if (lower.includes("rate limit") || lower.includes("429")) {
     return "GitHub API rate limit hit. Retry with authenticated GH_TOKEN or use `--lock-file` / `--target latest-supported` to avoid GitHub resolution.";
   }
+  if (lower.includes("timed out")) {
+    return "GitHub metadata lookup timed out. Retry, use `--lock-file`, or use `--target latest-supported` to avoid GitHub resolution.";
+  }
   return message;
 };
 
 /** Runs `gh api` and parses its JSON payload with CLI-specific error handling. */
 const runGhApi = async <T>(apiPath: string): Promise<T> => {
   try {
-    const result = await run(["gh", "api", apiPath]);
+    const result = await run(["gh", "api", apiPath], { timeoutMs: GH_API_TIMEOUT_MS });
     return JSON.parse(result.stdout) as T;
   } catch (error) {
     const message =

@@ -7,6 +7,7 @@ export type RunOptions = {
   env?: Record<string, string>;
   input?: string;
   allowFailure?: boolean;
+  timeoutMs?: number;
 };
 
 export type RunResult = {
