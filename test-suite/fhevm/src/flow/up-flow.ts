@@ -1598,7 +1598,7 @@ export const up = async (options: UpOptions) => {
     await saveState(state);
   }
   if (options.resume) {
-    state.requiresGitHub ??= state.target !== "latest-supported";
+    state.requiresGitHub = false;
     state.scenarioSourcePath ??= state.scenario?.sourcePath;
     ensureResumeOptions(state, options);
     await ensureRuntimeArtifacts(state, "resume");
@@ -1637,7 +1637,7 @@ export const upDryRun = async (options: Omit<UpOptions, "dryRun">) => {
     if (!state) {
       throw new ResumeError("No .fhevm/state/state.json to resume from");
     }
-    state.requiresGitHub ??= state.target !== "latest-supported";
+    state.requiresGitHub = false;
     state.scenarioSourcePath ??= state.scenario?.sourcePath;
     ensureResumeOptions(state, options);
     await preflight(state, false, state.requiresGitHub);
@@ -1673,9 +1673,9 @@ export const down = async () => {
   const existing = await projectContainers(true);
   if (!existing.length) {
     console.log("[down] nothing to stop");
-    if (state) {
-      await pruneGeneratedRuntimeArtifacts();
-    }
+    await removeProjectResources("volume", "{{.Name}}");
+    await removeProjectResources("network", "{{.Name}}");
+    await pruneGeneratedRuntimeArtifacts();
     return;
   }
   if (!state) {
@@ -1715,6 +1715,7 @@ export const down = async () => {
     console.log(`[down] removing ${ids.length} stale project container${ids.length === 1 ? "" : "s"}`);
     await run(["docker", "rm", "-fv", ...ids], { allowFailure: true });
   }
+  await removeProjectResources("volume", "{{.Name}}");
   await removeProjectResources("network", "{{.Name}}");
   await pruneGeneratedRuntimeArtifacts();
 };

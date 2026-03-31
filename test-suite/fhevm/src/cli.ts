@@ -23,6 +23,78 @@ import { parseUpInput } from "./input/up";
 import { asBool, asString } from "./input/shared";
 const HELP_FLAGS = new Set(["--help", "-h"]);
 
+/** Collects the accepted flag spellings for one command definition. */
+const commandOptionForms = async (cmd: any) => {
+  const args = typeof cmd.args === "function" ? await cmd.args() : (cmd.args ?? {});
+  const forms = new Set<string>();
+  for (const [name, def] of Object.entries(args as Record<string, { type?: string; alias?: string | string[] }>)) {
+    if (def.type === "positional") {
+      continue;
+    }
+    forms.add(`--${name}`);
+    if (def.type === "boolean") {
+      forms.add(`--no-${name}`);
+    }
+    const aliases = Array.isArray(def.alias) ? def.alias : def.alias ? [def.alias] : [];
+    for (const alias of aliases) {
+      forms.add(`${alias.length === 1 ? "-" : "--"}${alias}`);
+    }
+  }
+  return forms;
+};
+
+/** Rejects unsupported options before citty silently accepts them. */
+const validateKnownArgs = async (cmd: any, rawArgs: string[]): Promise<void> => {
+  const subCommands = typeof cmd.subCommands === "function" ? await cmd.subCommands() : cmd.subCommands;
+  if (subCommands && Object.keys(subCommands).length) {
+    const subIndex = rawArgs.findIndex((arg) => !arg.startsWith("-"));
+    const optionSlice = subIndex >= 0 ? rawArgs.slice(0, subIndex) : rawArgs;
+    const allowed = await commandOptionForms(cmd);
+    for (const token of optionSlice) {
+      if (!token.startsWith("-") || token === "--") {
+        continue;
+      }
+      if (token.startsWith("--")) {
+        const form = `--${token.slice(2).split("=")[0]}`;
+        if (!allowed.has(form)) {
+          throw new PreflightError(`Unknown option ${form}`);
+        }
+        continue;
+      }
+      for (const short of token.slice(1).split("=")[0]) {
+        const form = `-${short}`;
+        if (!allowed.has(form)) {
+          throw new PreflightError(`Unknown option ${form}`);
+        }
+      }
+    }
+    if (subIndex >= 0 && subCommands[rawArgs[subIndex] as keyof typeof subCommands]) {
+      await validateKnownArgs(subCommands[rawArgs[subIndex] as keyof typeof subCommands], rawArgs.slice(subIndex + 1));
+    }
+    return;
+  }
+
+  const allowed = await commandOptionForms(cmd);
+  for (const token of rawArgs) {
+    if (!token.startsWith("-") || token === "--") {
+      continue;
+    }
+    if (token.startsWith("--")) {
+      const form = `--${token.slice(2).split("=")[0]}`;
+      if (!allowed.has(form)) {
+        throw new PreflightError(`Unknown option ${form}`);
+      }
+      continue;
+    }
+    for (const short of token.slice(1).split("=")[0]) {
+      const form = `-${short}`;
+      if (!allowed.has(form)) {
+        throw new PreflightError(`Unknown option ${form}`);
+      }
+    }
+  }
+};
+
 /** Resolves the effective follow mode for `logs`, including citty's `--no-follow` negation. */
 export const resolveLogsFollow = (args: Record<string, unknown>) => args.follow !== false;
 
@@ -195,6 +267,7 @@ export const main = async (argv = process.argv) => {
     return;
   }
   try {
+    await validateKnownArgs(root, rawArgs);
     await runCommand(root, { rawArgs });
   } catch (error) {
     const message = formatCliError(error);

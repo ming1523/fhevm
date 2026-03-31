@@ -241,4 +241,4 @@ jobs:
         working-directory: test-suite/fhevm
         if: always()
         run: |
-          ./fhevm-cli clean --images
+          ./fhevm-cli clean

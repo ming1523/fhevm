@@ -547,6 +547,9 @@ export const test = async (testName: string | undefined, options: TestOptions) =
     return undefined;
   };
 
+  const ciphertextDriftSkipReason = () =>
+    state.scenario.topology.count < 2 ? "topology has fewer than 2 coprocessors" : ciphertextDriftRequirement();
+
   const multiChainIsolationRequirement = () =>
     state.scenario.hostChains.length > 1
       ? undefined
@@ -655,8 +658,12 @@ export const test = async (testName: string | undefined, options: TestOptions) =
     const started = Date.now();
     await runLogged("standard", started, async () => {
       for (const profile of STANDARD_TEST_PROFILES) {
-        if (profile === "ciphertext-drift" && state.scenario.topology.count < 2) {
-          continue;
+        if (profile === "ciphertext-drift") {
+          const skipReason = ciphertextDriftSkipReason();
+          if (skipReason) {
+            console.log(`[test] skipping ciphertext-drift: ${skipReason}`);
+            continue;
+          }
         }
         await runProfile(profile);
       }

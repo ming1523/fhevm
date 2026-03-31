@@ -234,4 +234,16 @@ describe("cli", () => {
       expect(result.stderr).not.toContain("staging");
     });
   });
+
+  test("rejects unknown flags on destructive commands", async () => {
+    const result = await execCli(["clean", "--keep-imagse"]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Unknown option --keep-imagse");
+  });
+
+  test("rejects unknown flags on test commands", async () => {
+    const result = await execCli(["test", "list", "--paralel"]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Unknown option --paralel");
+  });
 });
