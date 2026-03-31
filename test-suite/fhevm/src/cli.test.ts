@@ -242,8 +242,8 @@ describe("cli", () => {
   });
 
   test("rejects unknown flags on test commands", async () => {
-    const result = await execCli(["test", "list", "--paralel"]);
+    const result = await execCli(["test", "list", "--not-a-real-flag"]);
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("Unknown option --paralel");
+    expect(result.stderr).toContain("Unknown option --not-a-real-flag");
   });
 });
