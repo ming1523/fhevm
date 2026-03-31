@@ -1848,8 +1848,9 @@ export const logs = async (service: string | undefined, options: { follow: boole
     if (result.code !== 0) {
       throw new PreflightError(result.stderr.trim() || `docker logs failed for ${container}`);
     }
-    if (result.stdout) {
-      process.stdout.write(result.stdout);
+    const output = result.stdout + result.stderr;
+    if (output) {
+      process.stdout.write(output);
     }
     return;
   }

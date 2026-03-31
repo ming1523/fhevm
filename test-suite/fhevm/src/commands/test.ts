@@ -523,7 +523,7 @@ export const test = async (testName: string | undefined, options: TestOptions) =
   if (testName && !TEST_PROFILE_NAMES.includes(testName)) {
     throw new PreflightError(`Unknown test profile ${testName}. Valid: ${TEST_PROFILE_NAMES.join(", ")}`);
   }
-  if (testName && options.grep) {
+  if (testName && options.grep && testName !== "operators") {
     throw new PreflightError(`\`fhevm-cli test ${testName}\` does not accept \`--grep\`; use either a named profile or a custom grep`);
   }
   const state = await loadState();
@@ -615,6 +615,9 @@ export const test = async (testName: string | undefined, options: TestOptions) =
 
     const runGrep = async () => {
       const shouldParallel = options.parallel ?? TEST_PARALLEL[name];
+      const grep = name === "operators" && options.grep
+        ? `(?=.*(?:${filter}))(?=.*(?:${options.grep}))`
+        : filter;
       console.log(`[test] ${name} (${options.network})`);
       const started = Date.now();
       const command = [
@@ -624,7 +627,7 @@ export const test = async (testName: string | undefined, options: TestOptions) =
         "-n",
         shellEscape(options.network),
         "-g",
-        shellEscape(filter),
+        shellEscape(grep),
       ]
         .filter(Boolean)
         .join(" ");

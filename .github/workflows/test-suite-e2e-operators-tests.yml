@@ -164,7 +164,7 @@ jobs:
         if: ${{ inputs.grep != '' }}
         working-directory: test-suite/fhevm
         run: |
-          ./fhevm-cli test --grep "$GREP"
+          ./fhevm-cli test operators --grep "$GREP"
 
       - name: Random operators tests
         if: ${{ !inputs.grep }}
@@ -206,7 +206,7 @@ jobs:
         working-directory: test-suite/fhevm
         if: always()
         run: |
-          ./fhevm-cli clean --images
+          ./fhevm-cli clean
 
   teardown-instance:
     name: test-suite-e2e-operators-tests/teardown

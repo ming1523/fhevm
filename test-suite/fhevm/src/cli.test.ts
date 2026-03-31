@@ -235,6 +235,12 @@ describe("cli", () => {
     });
   });
 
+  test("operators profile accepts targeted grep narrowing", async () => {
+    const result = await execCli(["test", "operators", "--grep", "manual"]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).not.toContain("does not accept `--grep`");
+  });
+
   test("rejects unknown flags on destructive commands", async () => {
     const result = await execCli(["clean", "--keep-imagse"]);
     expect(result.code).toBe(1);
