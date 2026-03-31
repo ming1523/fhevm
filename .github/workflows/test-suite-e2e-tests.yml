@@ -162,12 +162,6 @@ jobs:
           username: ${{ secrets.CGR_USERNAME }}
           password: ${{ secrets.CGR_PASSWORD }}
 
-      - name: Display component versions
-        env:
-          JSON_INPUT: ${{ toJSON(inputs) }}
-        run: |
-          echo "Component versions: $JSON_INPUT"
-
       - name: Install CLI deps
         working-directory: test-suite/fhevm
         run: bun install --frozen-lockfile
@@ -184,7 +178,7 @@ jobs:
         working-directory: test-suite/fhevm
         run: bun run compat-smoke
 
-      - name: Dry run
+      - name: Resolve stack plan and display effective component versions
         working-directory: test-suite/fhevm
         run: |
           args=(--target latest-main --scenario "$SCENARIO")
