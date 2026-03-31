@@ -118,6 +118,9 @@ const SCHEMA_GUARD_TARGETS = new Set<VersionBundle["target"]>(["latest-supported
 const UPGRADEABLE_GROUPS = ["coprocessor", "kms-connector", "test-suite"] as const;
 type UpgradeGroup = (typeof UPGRADEABLE_GROUPS)[number];
 const POST_BOOT_HEALTH_GATE_DELAY_MS = 5_000;
+
+export const preflightPorts = (state: Pick<State, "scenario">) =>
+  [...new Set([...PORTS, ...state.scenario.hostChains.map((chain) => chain.rpcPort)])];
 const KMS_CONNECTOR_HEALTH_CONTAINERS = [
   "kms-connector-gw-listener",
   "kms-connector-kms-worker",
@@ -237,9 +240,15 @@ const COPROCESSOR_RUNTIME_SUFFIXES = GROUP_SERVICE_SUFFIXES.coprocessor.filter((
 
 const resumeSteadyStateServices = (state: State) => {
   const chainSuffixes = state.scenario.hostChains.map((chain) => hostChainSuffix(chain.key));
+  const topology = topologyForState(state);
   return {
     "base": ["fhevm-minio", COPROCESSOR_DB_CONTAINER, KMS_CORE_CONTAINER, "gateway-node", ...state.scenario.hostChains.map((chain) => hostNodeName(chain.key))],
-    "coprocessor": chainSuffixes.flatMap((suffix) => COPROCESSOR_RUNTIME_SUFFIXES.map((service) => `coprocessor-${service}${suffix}`)),
+    "coprocessor": chainSuffixes.flatMap((suffix) =>
+      Array.from({ length: topology.count }, (_, index) => {
+        const prefix = index === 0 ? "coprocessor-" : `coprocessor${index}-`;
+        return COPROCESSOR_RUNTIME_SUFFIXES.map((service) => `${prefix}${service}${suffix}`);
+      }).flat(),
+    ),
     "kms-connector": KMS_CONNECTOR_HEALTH_CONTAINERS,
     "relayer": ["fhevm-relayer-db", "fhevm-relayer"],
     "test-suite": [TEST_SUITE_CONTAINER],
@@ -370,7 +379,7 @@ export const preflight = async (state: State, strictPorts = true, needsGitHub = 
     throw new PreflightError(projectPorts.stderr.trim() || "docker ps failed");
   }
   const portResults = await Promise.all(
-    PORTS.map(async (port) => {
+    preflightPorts(state).map(async (port) => {
       try {
         return {
           port,
@@ -516,15 +525,13 @@ export const validateDiscovery = (state: Pick<State, "target" | "versions" | "di
 };
 
 /** Regenerates runtime artifacts when persisted state outlives generated files. */
-const ensureRuntimeArtifacts = async (state: State, reason: string) => {
+export const runtimeArtifactPaths = (state: State) => {
   const topology = topologyForState(state);
-  await ensureLockSnapshot(state.lockPath, state.versions);
-  const generatedCompose = [...generatedComposeComponents(stackSpecForState(state))].map(composePath);
-  const requiredPaths = [
+  return [
     versionsEnvPath,
     relayerConfigPath,
     ...COMPONENTS.map(envPath),
-    ...generatedCompose,
+    ...[...generatedComposeComponents(stackSpecForState(state))].map(composePath),
     ...Array.from({ length: Math.max(0, topology.count - 1) }, (_, index) => envPath(`coprocessor.${index + 1}`)),
     ...(state.discovery
       ? [
@@ -535,10 +542,11 @@ const ensureRuntimeArtifacts = async (state: State, reason: string) => {
           hostAddressesSolidityPath,
         ]
       : []),
-    // Multi-chain artifacts: address files, compose overrides, and per-chain coprocessor env files
     ...state.scenario.hostChains.slice(1).flatMap((chain) => {
       const { node, sc, copro } = hostChainNames(chain.key);
       return [
+        envPath(node),
+        envPath(sc),
         hostChainAddressesPath(chain.key),
         ...(state.discovery ? [hostChainAddressesSolidityPath(chain.key)] : []),
         composePath(node),
@@ -548,7 +556,11 @@ const ensureRuntimeArtifacts = async (state: State, reason: string) => {
       ];
     }),
   ];
-  const allExist = (await Promise.all(requiredPaths.map((file) => exists(file)))).every(Boolean);
+};
+
+const ensureRuntimeArtifacts = async (state: State, reason: string) => {
+  await ensureLockSnapshot(state.lockPath, state.versions);
+  const allExist = (await Promise.all(runtimeArtifactPaths(state).map((file) => exists(file)))).every(Boolean);
   if (allExist) {
     return;
   }
@@ -593,6 +605,39 @@ const resetAfterStep = async (step: StepName, state: Pick<State, "scenario">) =>
   if (failed.length) {
     throw new PreflightError(`Failed to stop components while resetting from ${step}: ${failed.join(", ")}`);
   }
+};
+
+const waitForExtraChainCoprocessorListeners = async (state: Pick<State, "scenario">, chainKey: string) => {
+  const suffix = hostChainSuffix(chainKey);
+  const topology = topologyForState(state);
+  for (let index = 0; index < topology.count; index += 1) {
+    const prefix = index === 0 ? "coprocessor-" : `coprocessor${index}-`;
+    await waitForContainer(`${prefix}host-listener${suffix}`, "running");
+    await waitForContainer(`${prefix}host-listener-poller${suffix}`, "running");
+  }
+};
+
+export const multiChainCoprocessorUpgradeTargets = (
+  state: Pick<State, "scenario">,
+  runtimeServices: string[],
+) => {
+  const restartableSuffixes = new Set(
+    runtimeServices.flatMap((service) => {
+      const match = service.match(/^coprocessor\d*-(host-listener(?:-poller)?)$/);
+      return match ? [match[1]] : [];
+    }),
+  );
+  return state.scenario.hostChains.slice(1).map((chain) => {
+    const suffix = hostChainSuffix(chain.key);
+    const topology = topologyForState(state);
+    const services = [...restartableSuffixes].flatMap((serviceSuffix) =>
+      Array.from({ length: topology.count }, (_, index) => {
+        const prefix = index === 0 ? "coprocessor-" : `coprocessor${index}-`;
+        return `${prefix}${serviceSuffix}${suffix}`;
+      }),
+    );
+    return { compose: coprocessorHostKey(chain.key), chainKey: chain.key, services };
+  });
 };
 
 /** Resolves which services and step an in-place upgrade should restart. */
@@ -1431,12 +1476,7 @@ export const runStep = async (state: State, step: StepName) => {
         );
         await timed(`[multi-chain] start host-listener${suffix} services`, async () => {
           await multiChainComposeUp(coprocessorHostKey(chain.key));
-          const topology = topologyForState(state);
-          for (let index = 0; index < topology.count; index += 1) {
-            const prefix = index === 0 ? "coprocessor-" : `coprocessor${index}-`;
-            await waitForContainer(`${prefix}host-listener${suffix}`, "running");
-            await waitForContainer(`${prefix}host-listener-poller${suffix}`, "running");
-          }
+          await waitForExtraChainCoprocessorListeners(state, chain.key);
         });
       }
       break;
@@ -1972,6 +2012,12 @@ export const upgrade = async (groupValue: string | undefined) => {
   await maybeBuild(component, state, { force: true });
   await composeUp(component, runtimeServices, { noDeps: true });
   if (group === "coprocessor") {
+    for (const target of multiChainCoprocessorUpgradeTargets(state, runtimeServices)) {
+      if (target.services.length) {
+        await multiChainComposeUp(target.compose, target.services);
+      }
+      await waitForExtraChainCoprocessorListeners(state, target.chainKey);
+    }
     await waitForCoprocessor(state);
   } else if (group === "kms-connector") {
     await waitForKmsConnector();
@@ -1995,7 +2041,8 @@ const RESUME_HINT_BLOCKERS = new Set([
 
 /** Decides whether a failing command should print the `--resume` hint. */
 export const shouldShowResumeHint = (rawArgs: string[]) =>
-  !rawArgs.includes("--dry-run") && !rawArgs.some((arg) => RESUME_HINT_BLOCKERS.has(arg));
+  !rawArgs.some((arg) => arg === "--dry-run" || arg.startsWith("--dry-run=")) &&
+  !rawArgs.some((arg) => [...RESUME_HINT_BLOCKERS].some((flag) => arg === flag || arg.startsWith(`${flag}=`)));
 
 /** Prints a resume hint after eligible failed `up` or `deploy` commands. */
 export const showResumeHint = async (rawArgs: string[]) => {

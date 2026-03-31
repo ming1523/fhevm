@@ -148,6 +148,15 @@ describe("cli", () => {
     });
   });
 
+  test("invalid sha with equals-form flags does not print the resume hint", async () => {
+    await withState(persistedState(), async () => {
+      const result = await execCli(["up", "--target=sha", "--sha=invalidhex"]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("Invalid sha invalidhex; expected 7 or 40 hex characters");
+      expect(result.stderr).not.toContain("Hint: run with --resume");
+    });
+  });
+
   test("validates pause scope", async () => {
     const result = await execCli(["pause", "nope"]);
     expect(result.code).toBe(1);

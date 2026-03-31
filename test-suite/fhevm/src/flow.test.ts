@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { resumeRepairStep } from "./flow/up-flow";
+import {
+  multiChainCoprocessorUpgradeTargets,
+  preflightPorts,
+  resumeRepairStep,
+  runtimeArtifactPaths,
+  shouldShowResumeHint,
+} from "./flow/up-flow";
+import { envPath } from "./layout";
 import type { State } from "./types";
 
 const completeState = (): State => ({
@@ -105,5 +112,95 @@ describe("resumeRepairStep", () => {
       "fhevm-test-suite-e2e-debug",
     ];
     expect(resumeRepairStep(completeState(), running)).toBeUndefined();
+  });
+
+  test("repairs multi-instance stacks when a secondary coprocessor service is missing", () => {
+    const state = completeState();
+    state.scenario.topology = { count: 2, threshold: 2 };
+    state.scenario.instances = [
+      { index: 0, source: { mode: "inherit" }, env: {}, args: {} },
+      { index: 1, source: { mode: "inherit" }, env: {}, args: {} },
+    ];
+    const running = [
+      "fhevm-minio",
+      "coprocessor-and-kms-db",
+      "kms-core",
+      "host-node",
+      "gateway-node",
+      "coprocessor-host-listener",
+      "coprocessor-host-listener-poller",
+      "coprocessor-gw-listener",
+      "coprocessor-tfhe-worker",
+      "coprocessor-zkproof-worker",
+      "coprocessor-sns-worker",
+      "coprocessor-transaction-sender",
+      "coprocessor1-host-listener",
+      "coprocessor1-host-listener-poller",
+      "coprocessor1-gw-listener",
+      "coprocessor1-tfhe-worker",
+      "coprocessor1-zkproof-worker",
+      "coprocessor1-sns-worker",
+      "kms-connector-gw-listener",
+      "kms-connector-kms-worker",
+      "kms-connector-tx-sender",
+      "fhevm-relayer-db",
+      "fhevm-relayer",
+      "fhevm-test-suite-e2e-debug",
+    ];
+    expect(resumeRepairStep(state, running)).toBe("coprocessor");
+  });
+});
+
+describe("runtime helpers", () => {
+  test("preflight includes custom host rpc ports", () => {
+    const state = completeState();
+    state.scenario.hostChains = [
+      { key: "host", chainId: "12345", rpcPort: 9555 },
+      { key: "chain-b", chainId: "67890", rpcPort: 9666 },
+    ];
+    expect(preflightPorts(state)).toContain(9555);
+    expect(preflightPorts(state)).toContain(9666);
+  });
+
+  test("runtime artifacts include extra-chain host env files", () => {
+    const state = completeState();
+    state.scenario.hostChains = [
+      { key: "host", chainId: "12345", rpcPort: 8545 },
+      { key: "chain-b", chainId: "67890", rpcPort: 8547 },
+    ];
+    const paths = runtimeArtifactPaths(state);
+    expect(paths).toContain(envPath("host-node-chain-b"));
+    expect(paths).toContain(envPath("host-sc-chain-b"));
+  });
+
+  test("coprocessor upgrade includes extra-chain listener services", () => {
+    const state = completeState();
+    state.scenario.hostChains = [
+      { key: "host", chainId: "12345", rpcPort: 8545 },
+      { key: "chain-b", chainId: "67890", rpcPort: 8547 },
+    ];
+    state.scenario.topology = { count: 2, threshold: 2 };
+    state.scenario.instances = [
+      { index: 0, source: { mode: "inherit" }, env: {}, args: {} },
+      { index: 1, source: { mode: "inherit" }, env: {}, args: {} },
+    ];
+    expect(
+      multiChainCoprocessorUpgradeTargets(state, ["coprocessor-host-listener", "coprocessor1-host-listener-poller"]),
+    ).toEqual([
+      {
+        compose: "coprocessor-chain-b",
+        chainKey: "chain-b",
+        services: [
+          "coprocessor-host-listener-chain-b",
+          "coprocessor1-host-listener-chain-b",
+          "coprocessor-host-listener-poller-chain-b",
+          "coprocessor1-host-listener-poller-chain-b",
+        ],
+      },
+    ]);
+  });
+
+  test("resume hint is suppressed for equals-form fresh-stack flags", () => {
+    expect(shouldShowResumeHint(["up", "--target=sha", "--sha=badbad"])).toBe(false);
   });
 });
