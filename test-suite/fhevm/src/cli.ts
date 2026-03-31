@@ -22,9 +22,14 @@ import {
 import { parseUpInput } from "./input/up";
 import { asBool, asString } from "./input/shared";
 const HELP_FLAGS = new Set(["--help", "-h"]);
+type CommandArg = { type?: string; alias?: string | string[] };
+type CliCommand = {
+  args?: Record<string, CommandArg> | (() => Record<string, CommandArg> | Promise<Record<string, CommandArg>>);
+  subCommands?: Record<string, CliCommand> | (() => Record<string, CliCommand> | Promise<Record<string, CliCommand>>);
+};
 
 /** Collects the accepted flag spellings for one command definition. */
-const commandOptionForms = async (cmd: any) => {
+const commandOptionForms = async (cmd: CliCommand) => {
   const args = typeof cmd.args === "function" ? await cmd.args() : (cmd.args ?? {});
   const forms = new Set<string>();
   for (const [name, def] of Object.entries(args as Record<string, { type?: string; alias?: string | string[] }>)) {
@@ -44,7 +49,7 @@ const commandOptionForms = async (cmd: any) => {
 };
 
 /** Rejects unsupported options before citty silently accepts them. */
-const validateKnownArgs = async (cmd: any, rawArgs: string[]): Promise<void> => {
+const validateKnownArgs = async (cmd: CliCommand, rawArgs: string[]): Promise<void> => {
   const subCommands = typeof cmd.subCommands === "function" ? await cmd.subCommands() : cmd.subCommands;
   if (subCommands && Object.keys(subCommands).length) {
     const subIndex = rawArgs.findIndex((arg) => !arg.startsWith("-"));
@@ -103,7 +108,7 @@ const upCommandDefinition = {
   args: {
     target: { type: "string", description: "Bundle source to boot." },
     sha: { type: "string", description: "Commit SHA to resolve when --target sha is used." },
-    override: { type: "string", description: "Build selected workspace groups locally.", alias: "o" },
+    override: { type: "string", description: "Build selected workspace groups locally. Use --override test-suite to run local e2e test changes.", alias: "o" },
     "from-step": { type: "string", description: `Start from a specific pipeline step when resuming or previewing. Valid: ${STEP_NAMES.join(", ")}.` },
     "lock-file": { type: "string", description: "Use an existing lock snapshot instead of resolving versions live." },
     scenario: { type: "string", description: "Scenario preset name or path." },
@@ -111,7 +116,7 @@ const upCommandDefinition = {
     "dry-run": { type: "boolean", description: "Print the resolved plan and stop before mutating state." },
     reset: { type: "boolean", description: "Discard cached resolution and regenerate from scratch." },
     "allow-schema-mismatch": { type: "boolean", description: "Bypass schema-coupled local override safety checks." },
-    build: { type: "boolean", description: "Build every workspace-owned group locally." },
+    build: { type: "boolean", description: "Build every workspace-owned group locally, including test-suite." },
   },
   async run({ args }: { args: Record<string, unknown> }) {
     const parsed = parseUpInput(args);
@@ -239,10 +244,10 @@ const firstNonFlagIndex = (rawArgs: string[]) => rawArgs.findIndex((arg) => !arg
 
 /** Walks subcommands to find the command whose usage should be rendered. */
 const resolveUsageTarget = async (
-  cmd: any,
+  cmd: CliCommand,
   rawArgs: string[],
-  parent?: any,
-): Promise<[any, any?]> => {
+  parent?: CliCommand,
+): Promise<[CliCommand, CliCommand?]> => {
   const subCommands = typeof cmd.subCommands === "function" ? await cmd.subCommands() : cmd.subCommands;
   if (!subCommands || !Object.keys(subCommands).length) {
     return [cmd, parent];
@@ -262,12 +267,12 @@ const resolveUsageTarget = async (
 export const main = async (argv = process.argv) => {
   const rawArgs = argv.slice(2);
   if (rawArgs.length === 0 || rawArgs.some((arg) => HELP_FLAGS.has(arg))) {
-    const [cmd, parent] = await resolveUsageTarget(root, rawArgs);
-    console.log(`${await renderUsage(cmd, parent)}\n`);
+    const [cmd, parent] = await resolveUsageTarget(root as unknown as CliCommand, rawArgs);
+    console.log(`${await renderUsage(cmd as never, parent as never)}\n`);
     return;
   }
   try {
-    await validateKnownArgs(root, rawArgs);
+    await validateKnownArgs(root as unknown as CliCommand, rawArgs);
     await runCommand(root, { rawArgs });
   } catch (error) {
     const message = formatCliError(error);

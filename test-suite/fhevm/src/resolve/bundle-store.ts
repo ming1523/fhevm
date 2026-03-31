@@ -119,17 +119,13 @@ const cachedResolve = async (options: CachedResolveOptions) => {
   }
 
   const cachePath = resolveCachePath(options.target, options.sha);
-  if (!options.reset) {
-    try {
-      const cached = await readJson<VersionBundle>(cachePath);
-      if (cached.target === options.target) {
-        console.log(`[resolve] using cached ${options.target} bundle`);
-        const validated = validateLockBundleShape(cached);
-        return await validateLockedRuntimeCompat(validated);
-      }
-    } catch {
-      // cache miss
+  if (!options.reset && await exists(cachePath)) {
+    const cached = validateLockBundleShape(await readJson<VersionBundle>(cachePath));
+    if (cached.target !== options.target) {
+      throw new GitHubApiError(`Cached bundle target mismatch: cache=${cached.target}, requested=${options.target}`);
     }
+    console.log(`[resolve] using cached ${options.target} bundle`);
+    return await validateLockedRuntimeCompat(cached);
   }
 
   console.log(`[resolve] resolving ${options.target} bundle`);

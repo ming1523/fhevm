@@ -101,7 +101,7 @@ const parseHostChains = (parsed: Record<string, unknown>, sourceLabel: string): 
       throw new Error(`${sourceLabel}: hostChains must be an array`);
     }
     const seen = new Set<string>();
-    return parsed.hostChains.map((entry, index) => {
+    const hostChains = parsed.hostChains.map((entry, index) => {
       if (!entry || typeof entry !== "object") {
         throw new Error(`${sourceLabel}: hostChains[${index}] must be an object`);
       }
@@ -131,6 +131,10 @@ const parseHostChains = (parsed: Record<string, unknown>, sourceLabel: string): 
         name: normalizeOptionalText(chain.name, `${sourceLabel}: hostChains[${index}].name`),
       };
     });
+    if (!hostChains.length || hostChains[0].key !== PRIMARY_HOST_KEY) {
+      throw new Error(`${sourceLabel}: hostChains must declare the primary host chain first as key "${PRIMARY_HOST_KEY}"`);
+    }
+    return hostChains;
   }
   return undefined;
 };

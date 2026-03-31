@@ -329,6 +329,11 @@ When changing runtime flags, env contracts, target semantics, or external compan
 
 Use `--override` to run local code for one repo-owned group on top of an otherwise versioned stack.
 
+Important:
+- by default, the stack uses the published `test-suite` image
+- local e2e test changes are not picked up unless you use `--override test-suite` or `--build`
+- if you are validating newly added or edited tests in this branch, prefer `--override test-suite` for a surgical local test-suite rebuild
+
 Use `--build` when you want the whole local workspace on the active baseline. On topology-only scenario runs, `--build` also applies local coprocessor images to inherited scenario instances. If a scenario explicitly pins coprocessor source, overlapping explicit coprocessor overrides fail fast instead.
 `--build` cannot be combined with `--override`.
 
@@ -344,9 +349,11 @@ Supported groups:
 
 ```sh
 ./fhevm-cli up --target latest-supported --override coprocessor
+./fhevm-cli up --target latest-main --override test-suite
 ```
 
 For `coprocessor`, this is also the shorthand local-dev scenario: one coprocessor instance, threshold `1`, source mode `local`.
+For `test-suite`, this is the explicit path that makes local e2e test edits take effect at runtime.
 
 ### Build the local workspace
 

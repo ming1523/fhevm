@@ -32,6 +32,25 @@ instances:
     ).toThrow("localServices requires source.mode=local");
   });
 
+  test("rejects hostChains whose first chain is not host", () => {
+    expect(() =>
+      parseCoprocessorScenario(`
+version: 1
+kind: coprocessor-consensus
+hostChains:
+  - key: chain-b
+    chainId: "67890"
+    rpcPort: 9651
+  - key: host
+    chainId: "12345"
+    rpcPort: 8545
+topology:
+  count: 2
+  threshold: 2
+`),
+    ).toThrow('hostChains must declare the primary host chain first as key "host"');
+  });
+
   test("synthesizes a local coprocessor scenario from override shorthand", () => {
     const scenario = synthesizeOverrideScenario([
       { group: "coprocessor", services: ["coprocessor-host-listener"] },

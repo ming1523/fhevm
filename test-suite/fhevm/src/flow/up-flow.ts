@@ -199,6 +199,7 @@ const printBundle = (bundle: VersionBundle, options?: { detailed?: boolean }) =>
 const printPlan = (state: Pick<State, "target" | "overrides" | "scenario">, fromStep?: StepName) => {
   const topology = topologyForState(state);
   const overrides = visibleOverrides(state);
+  const localTestSuite = overrides.some((item) => item.group === "test-suite");
   const isMultiChain = state.scenario.hostChains.length > 1;
   const topologyLabel = `${topology.count} coprocessor${topology.count === 1 ? "" : "s"}, threshold ${topology.threshold}`;
   console.log(`[plan] profile=${state.target}`);
@@ -207,6 +208,10 @@ const printPlan = (state: Pick<State, "target" | "overrides" | "scenario">, from
     for (const warning of overrideWarnings(overrides, state.target)) {
       console.log(`[warn] ${warning}`);
     }
+  }
+  console.log(`[plan] test-suite=${localTestSuite ? "local workspace image" : "published image"}`);
+  if (!localTestSuite) {
+    console.log("[plan] local e2e test changes require --override test-suite or --build");
   }
   console.log(`[plan] topology=n${topology.count}/t${topology.threshold} (${topologyLabel})${isMultiChain ? " multi-chain" : ""}`);
   console.log(`[plan] steps=${STEP_NAMES.slice(stateStepIndex(fromStep ?? STEP_NAMES[0])).join(" -> ")}`);
@@ -225,6 +230,25 @@ const projectContainers = async (all = false) => {
     throw new PreflightError(ps.stderr.trim() || "docker ps failed");
   }
   return ps.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+};
+
+const COPROCESSOR_RUNTIME_SUFFIXES = GROUP_SERVICE_SUFFIXES.coprocessor.filter((service) => service !== "db-migration");
+
+const resumeSteadyStateServices = (state: State) => {
+  const chainSuffixes = state.scenario.hostChains.map((chain) => hostChainSuffix(chain.key));
+  return {
+    "base": ["fhevm-minio", COPROCESSOR_DB_CONTAINER, KMS_CORE_CONTAINER, "gateway-node", ...state.scenario.hostChains.map((chain) => hostNodeName(chain.key))],
+    "coprocessor": chainSuffixes.flatMap((suffix) => COPROCESSOR_RUNTIME_SUFFIXES.map((service) => `coprocessor-${service}${suffix}`)),
+    "kms-connector": KMS_CONNECTOR_HEALTH_CONTAINERS,
+    "relayer": ["fhevm-relayer-db", "fhevm-relayer"],
+    "test-suite": [TEST_SUITE_CONTAINER],
+  } satisfies Partial<Record<StepName, string[]>>;
+};
+
+export const resumeRepairStep = (state: State, running: Iterable<string>): StepName | undefined => {
+  const live = new Set(running);
+  const expected = resumeSteadyStateServices(state);
+  return (Object.entries(expected) as Array<[StepName, string[]]>).find(([, services]) => services.some((service) => !live.has(service)))?.[0];
 };
 
 /** Filters overrides that may diverge from a shared database schema. */
@@ -673,6 +697,13 @@ export const waitForLog = async (container: string, pattern: RegExp) => {
     if (match) {
       return match[0];
     }
+    const [inspect] = await dockerInspect(container);
+    if (inspect?.State.Status === "exited") {
+      if (inspect.State.ExitCode !== 0) {
+        throw new ContainerCrashed(container, inspect.State.ExitCode, combined.trim());
+      }
+      throw new PreflightError(`${container} exited before emitting expected log pattern ${pattern}`);
+    }
     if (attempt === 90) {
       throw new ProbeTimeout(container, 180);
     }
@@ -957,13 +988,13 @@ const removeProjectResources = async (kind: "container" | "volume" | "network", 
     { allowFailure: true },
   );
   if (listed.code !== 0) {
-    return;
+    throw new PreflightError((listed.stderr || listed.stdout).trim() || `docker ${kind} ls failed`);
   }
   const names = listed.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (!names.length) {
     return;
   }
-  await run(
+  const removed = await run(
     kind === "container"
       ? ["docker", "rm", "-fv", ...names]
       : kind === "volume"
@@ -971,6 +1002,9 @@ const removeProjectResources = async (kind: "container" | "volume" | "network", 
         : ["docker", "network", "rm", ...names],
     { allowFailure: true },
   );
+  if (removed.code !== 0) {
+    throw new PreflightError((removed.stderr || removed.stdout).trim() || `docker ${kind} rm failed`);
+  }
 };
 
 /** Builds one compose component for the selected services. */
@@ -1608,8 +1642,14 @@ export const up = async (options: UpOptions) => {
       state.completedSteps = [];
       await saveState(state);
     } else if (!options.fromStep && STEP_NAMES.every((step) => state!.completedSteps.includes(step))) {
-      console.log("[resume] nothing to do");
-      return;
+      const repairFrom = resumeRepairStep(state, running);
+      if (!repairFrom) {
+        console.log("[resume] nothing to do");
+        return;
+      }
+      console.log(`[resume] detected degraded stack; repairing from ${repairFrom}`);
+      state.completedSteps = state.completedSteps.filter((step) => stateStepIndex(step) < stateStepIndex(repairFrom));
+      await saveState(state);
     }
   }
   for (const warning of overrideWarnings(visibleOverrides(state), state.target)) {

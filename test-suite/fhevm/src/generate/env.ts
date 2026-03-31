@@ -262,23 +262,23 @@ export const renderEnvMaps = async (
 
   // Uniform per-chain gateway-sc indexed vars for ALL host chains.
   envs["gateway-sc"].NUM_HOST_CHAINS = String(plan.hostChains.length);
-  for (let ci = 0; ci < plan.hostChains.length; ci += 1) {
-    const chain = plan.hostChains[ci];
+  for (let chainIndex = 0; chainIndex < plan.hostChains.length; chainIndex += 1) {
+    const chain = plan.hostChains[chainIndex];
     const hostAddresses = state.discovery?.hosts[chain.key] ?? {};
-    const metadata = defaultHostChainMetadata(chain, ci);
-    envs["gateway-sc"][`HOST_CHAIN_CHAIN_ID_${ci}`] = chain.chainId;
-    envs["gateway-sc"][`HOST_CHAIN_FHEVM_EXECUTOR_ADDRESS_${ci}`] =
+    const metadata = defaultHostChainMetadata(chain, chainIndex);
+    envs["gateway-sc"][`HOST_CHAIN_CHAIN_ID_${chainIndex}`] = chain.chainId;
+    envs["gateway-sc"][`HOST_CHAIN_FHEVM_EXECUTOR_ADDRESS_${chainIndex}`] =
       hostAddresses.FHEVM_EXECUTOR_CONTRACT_ADDRESS ?? "";
-    envs["gateway-sc"][`HOST_CHAIN_ACL_ADDRESS_${ci}`] =
+    envs["gateway-sc"][`HOST_CHAIN_ACL_ADDRESS_${chainIndex}`] =
       hostAddresses.ACL_CONTRACT_ADDRESS ?? "";
-    envs["gateway-sc"][`HOST_CHAIN_NAME_${ci}`] = metadata.name;
-    envs["gateway-sc"][`HOST_CHAIN_WEBSITE_${ci}`] = metadata.website;
+    envs["gateway-sc"][`HOST_CHAIN_NAME_${chainIndex}`] = metadata.name;
+    envs["gateway-sc"][`HOST_CHAIN_WEBSITE_${chainIndex}`] = metadata.website;
   }
 
   // Extra chain infrastructure: host-node, host-sc, coprocessor, and test-suite env files.
-  for (let ci = 0; ci < plan.hostChains.length - 1; ci += 1) {
-    const chain = plan.hostChains[ci + 1];
-    const chainIndex = ci + 1;
+  for (let extraChainOffset = 0; extraChainOffset < plan.hostChains.length - 1; extraChainOffset += 1) {
+    const chainIndex = extraChainOffset + 1;
+    const chain = plan.hostChains[chainIndex];
     const container = hostNodeName(chain.key);
     const hostHttp = `http://${container}:${chain.rpcPort}`;
     const hostWs = `ws://${container}:${chain.rpcPort}`;
