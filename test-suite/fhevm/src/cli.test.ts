@@ -252,4 +252,14 @@ describe("cli", () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("Unknown option --not-a-real-flag");
   });
+
+  test("rejects unexpected extra positionals", async () => {
+    const cleanResult = await execCli(["clean", "foo"]);
+    expect(cleanResult.code).toBe(1);
+    expect(cleanResult.stderr).toContain("Unexpected positional argument foo");
+
+    const upResult = await execCli(["up", "latest-supported", "--dry-run"]);
+    expect(upResult.code).toBe(1);
+    expect(upResult.stderr).toContain("Unexpected positional argument latest-supported");
+  });
 });

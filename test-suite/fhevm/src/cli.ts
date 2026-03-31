@@ -28,9 +28,12 @@ type CliCommand = {
   subCommands?: Record<string, CliCommand> | (() => Record<string, CliCommand> | Promise<Record<string, CliCommand>>);
 };
 
+const commandArgs = async (cmd: CliCommand) =>
+  typeof cmd.args === "function" ? await cmd.args() : (cmd.args ?? {});
+
 /** Collects the accepted flag spellings for one command definition. */
 const commandOptionForms = async (cmd: CliCommand) => {
-  const args = typeof cmd.args === "function" ? await cmd.args() : (cmd.args ?? {});
+  const args = await commandArgs(cmd);
   const forms = new Set<string>();
   for (const [name, def] of Object.entries(args as Record<string, { type?: string; alias?: string | string[] }>)) {
     if (def.type === "positional") {
@@ -46,6 +49,49 @@ const commandOptionForms = async (cmd: CliCommand) => {
     }
   }
   return forms;
+};
+
+const commandPositionalCount = async (cmd: CliCommand) =>
+  Object.values(await commandArgs(cmd)).filter((arg) => arg.type === "positional").length;
+
+const positionalTokens = async (cmd: CliCommand, rawArgs: string[]) => {
+  const args = await commandArgs(cmd);
+  const shortOptions = new Map<string, CommandArg>();
+  for (const [name, def] of Object.entries(args)) {
+    const aliases = Array.isArray(def.alias) ? def.alias : def.alias ? [def.alias] : [];
+    for (const alias of aliases) {
+      if (alias.length === 1) {
+        shortOptions.set(alias, def);
+      }
+    }
+    shortOptions.set(name, def);
+  }
+  const positionals: string[] = [];
+  for (let index = 0; index < rawArgs.length; index += 1) {
+    const token = rawArgs[index];
+    if (token === "--") {
+      positionals.push(...rawArgs.slice(index + 1));
+      break;
+    }
+    if (!token.startsWith("-")) {
+      positionals.push(token);
+      continue;
+    }
+    if (token.startsWith("--")) {
+      const name = token.slice(2).split("=")[0];
+      const def = args[name];
+      if (def && def.type !== "boolean" && !token.includes("=")) {
+        index += 1;
+      }
+      continue;
+    }
+    const shorts = token.slice(1).split("=")[0];
+    const last = shorts.at(-1);
+    if (last && shortOptions.get(last)?.type !== "boolean" && !token.includes("=")) {
+      index += 1;
+    }
+  }
+  return positionals;
 };
 
 /** Rejects unsupported options before citty silently accepts them. */
@@ -73,9 +119,13 @@ const validateKnownArgs = async (cmd: CliCommand, rawArgs: string[]): Promise<vo
         }
       }
     }
-    if (subIndex >= 0 && subCommands[rawArgs[subIndex] as keyof typeof subCommands]) {
-      await validateKnownArgs(subCommands[rawArgs[subIndex] as keyof typeof subCommands], rawArgs.slice(subIndex + 1));
+    if (subIndex < 0) return;
+    const subName = rawArgs[subIndex];
+    const subCommand = subCommands[subName as keyof typeof subCommands];
+    if (!subCommand) {
+      throw new PreflightError(`Unknown subcommand ${subName}`);
     }
+    await validateKnownArgs(subCommand, rawArgs.slice(subIndex + 1));
     return;
   }
 
@@ -97,6 +147,11 @@ const validateKnownArgs = async (cmd: CliCommand, rawArgs: string[]): Promise<vo
         throw new PreflightError(`Unknown option ${form}`);
       }
     }
+  }
+  const positionals = await positionalTokens(cmd, rawArgs);
+  const allowedPositionals = await commandPositionalCount(cmd);
+  if (positionals.length > allowedPositionals) {
+    throw new PreflightError(`Unexpected positional argument ${positionals[allowedPositionals]}`);
   }
 };
 

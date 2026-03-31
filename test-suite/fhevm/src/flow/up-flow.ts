@@ -33,6 +33,7 @@ import {
   COMPONENT_BY_STEP,
   COMPONENTS,
   COPROCESSOR_DB_CONTAINER,
+  DEFAULT_CHAIN_ID,
   CRSGEN_ID_SELECTOR,
   DEFAULT_GATEWAY_RPC_PORT,
   DEFAULT_HOST_RPC_PORT,
@@ -293,6 +294,9 @@ export const defaultEndpoints = async () => {
   };
 };
 
+const primaryHostChain = (state: Pick<State, "scenario">) =>
+  state.scenario.hostChains[0] ?? { key: PRIMARY_HOST_KEY, chainId: DEFAULT_CHAIN_ID, rpcPort: DEFAULT_HOST_RPC_PORT };
+
 export const createDiscovery = (endpoints: Discovery["endpoints"]): Discovery => ({
   gateway: {},
   hosts: {},
@@ -305,7 +309,13 @@ export const createDiscovery = (endpoints: Discovery["endpoints"]): Discovery =>
 /** Ensures discovery state exists before later steps mutate it. */
 export const ensureDiscovery = async (state: State) => {
   if (!state.discovery) {
-    state.discovery = createDiscovery(await defaultEndpoints());
+    const endpoints = await defaultEndpoints();
+    const primaryHost = primaryHostChain(state);
+    endpoints.hosts[PRIMARY_HOST_KEY] = {
+      http: `http://host-node:${primaryHost.rpcPort}`,
+      ws: `ws://host-node:${primaryHost.rpcPort}`,
+    };
+    state.discovery = createDiscovery(endpoints);
   }
   return state.discovery;
 };
@@ -323,9 +333,14 @@ export const discoverContracts = async () => {
   };
 };
 
-const ensureGeneratedAddressFile = async (file: string, producer: string) => {
+const ensureGeneratedAddressFile = async (file: string, producer: string, requiredKeys: string[]) => {
   if (!(await exists(file))) {
     throw new PreflightError(`${producer} completed but did not generate ${file}`);
+  }
+  const env = await readEnvFile(file);
+  const missing = requiredKeys.filter((key) => !env[key]);
+  if (missing.length) {
+    throw new PreflightError(`${producer} completed but ${file} is missing ${missing.join(", ")}`);
   }
 };
 
@@ -1302,12 +1317,18 @@ export const runStep = async (state: State, step: StepName) => {
       await waitForLog(KMS_CORE_CONTAINER, /KMS Server service socket address/);
       await stepComposeUp("database", state);
       await waitForContainer(COPROCESSOR_DB_CONTAINER, "healthy");
+      const primaryHost = primaryHostChain(state);
       await stepComposeUp("host-node", state);
-      await waitForRpc(`http://localhost:${DEFAULT_HOST_RPC_PORT}`);
+      await waitForRpc(`http://localhost:${primaryHost.rpcPort}`);
       await stepComposeUp("gateway-node", state);
       await waitForRpc(`http://localhost:${DEFAULT_GATEWAY_RPC_PORT}`);
       const plan = stackSpecForState(state);
-      state.discovery = createDiscovery(await defaultEndpoints());
+      const endpoints = await defaultEndpoints();
+      endpoints.hosts[PRIMARY_HOST_KEY] = {
+        http: `http://host-node:${primaryHost.rpcPort}`,
+        ws: `ws://host-node:${primaryHost.rpcPort}`,
+      };
+      state.discovery = createDiscovery(endpoints);
       for (const chain of plan.hostChains.slice(1)) {
         const container = hostNodeName(chain.key);
         state.discovery.endpoints.hosts[chain.key] = {
@@ -1335,7 +1356,13 @@ export const runStep = async (state: State, step: StepName) => {
       await waitForContainer("gateway-deploy-mocked-zama-oft", "complete");
       await stepComposeUp("gateway-sc", state, ["gateway-sc-deploy"]);
       await waitForContainer("gateway-sc-deploy", "complete");
-      await ensureGeneratedAddressFile(gatewayAddressesPath, "gateway-sc-deploy");
+      await ensureGeneratedAddressFile(gatewayAddressesPath, "gateway-sc-deploy", [
+        "GATEWAY_CONFIG_ADDRESS",
+        "INPUT_VERIFICATION_ADDRESS",
+        "KMS_GENERATION_ADDRESS",
+        "CIPHERTEXT_COMMITS_ADDRESS",
+        "DECRYPTION_ADDRESS",
+      ]);
       (await ensureDiscovery(state)).gateway = await readEnvFile(gatewayAddressesPath);
       await generateRuntime(state, stackSpecForState(state));
       await stepComposeUp("gateway-mocked-payment", state, ["gateway-set-relayer-mocked-payment"], { noDeps: true });
@@ -1344,13 +1371,25 @@ export const runStep = async (state: State, step: StepName) => {
     case "host-deploy":
       await stepComposeUp("host-sc", state, ["host-sc-deploy"]);
       await waitForContainer("host-sc-deploy", "complete");
-      await ensureGeneratedAddressFile(hostAddressesPath, "host-sc-deploy");
+      await ensureGeneratedAddressFile(hostAddressesPath, "host-sc-deploy", [
+        "ACL_CONTRACT_ADDRESS",
+        "FHEVM_EXECUTOR_CONTRACT_ADDRESS",
+        "KMS_VERIFIER_CONTRACT_ADDRESS",
+        "INPUT_VERIFIER_CONTRACT_ADDRESS",
+        "HCU_LIMIT_CONTRACT_ADDRESS",
+      ]);
       for (const chain of stackSpecForState(state).hostChains.slice(1)) {
         const scKey = hostScName(chain.key);
         await timed(`[multi-chain] ${scKey}-deploy`, async () => {
           await multiChainComposeUp(scKey, [`${scKey}-deploy`]);
           await waitForContainer(`${scKey}-deploy`, "complete");
-          await ensureGeneratedAddressFile(hostChainAddressesPath(chain.key), `${scKey}-deploy`);
+          await ensureGeneratedAddressFile(hostChainAddressesPath(chain.key), `${scKey}-deploy`, [
+            "ACL_CONTRACT_ADDRESS",
+            "FHEVM_EXECUTOR_CONTRACT_ADDRESS",
+            "KMS_VERIFIER_CONTRACT_ADDRESS",
+            "INPUT_VERIFIER_CONTRACT_ADDRESS",
+            "HCU_LIMIT_CONTRACT_ADDRESS",
+          ]);
         });
         await timed(`[multi-chain] ${scKey}-add-pausers`, async () => {
           await multiChainComposeUp(scKey, [`${scKey}-add-pausers`]);

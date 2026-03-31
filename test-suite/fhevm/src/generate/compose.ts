@@ -352,16 +352,17 @@ const buildExtraHostNodeOverride = async (chain: HostChainScenario, primaryChain
 };
 
 /** Builds a host-sc compose override for an extra host chain. */
-const buildExtraHostScOverride = async (chain: HostChainScenario): Promise<ComposeDoc> => {
+const buildExtraHostScOverride = async (plan: StackSpec, chain: HostChainScenario): Promise<ComposeDoc> => {
   const doc = rewriteComposePaths(await loadComposeDoc("host-sc"));
   const scPrefix = hostScName(chain.key);
+  const localHostContracts = overriddenServicesForComponent(plan, "host-sc").size > 0;
   const services: Record<string, Record<string, unknown>> = {};
   for (const [name, service] of Object.entries(doc.services)) {
     const cloneName = name.replace("host-sc-", `${scPrefix}-`);
     const cloneService = structuredClone(service);
     cloneService.container_name = cloneName;
     cloneService.env_file = [envPath(scPrefix)];
-    delete cloneService.build;
+    applyBuildPolicy(cloneService, localHostContracts);
     if (cloneService.depends_on && typeof cloneService.depends_on === "object") {
       cloneService.depends_on = Object.fromEntries(
         Object.entries(cloneService.depends_on as Record<string, unknown>).map(([dep, value]) => [
@@ -450,7 +451,7 @@ export const generateComposeOverrides = async (_state: State, plan: StackSpec) =
     extraChainFileNames.push(node, sc, copro);
     const [hostNodeDoc, hostScDoc, coproDoc] = await Promise.all([
       buildExtraHostNodeOverride(chain, primaryChainId),
-      buildExtraHostScOverride(chain),
+      buildExtraHostScOverride(plan, chain),
       buildExtraCoprocessorListenerOverride(plan, chain),
     ]);
     await fs.writeFile(composePath(node), YAML.stringify(hostNodeDoc));

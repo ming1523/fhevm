@@ -47,4 +47,37 @@ describe("env", () => {
     expect(rendered.componentEnvs["gateway-sc"].HOST_CHAIN_NAME_1).toBe("Host chain 1");
     expect(rendered.componentEnvs["gateway-sc"].HOST_CHAIN_WEBSITE_1).toBe("https://host-chain-1.com");
   });
+
+  test("projects custom primary host settings into runtime envs", async () => {
+    const templateEnvs = Object.fromEntries(
+      await Promise.all(
+        COMPONENTS.map(async (component) => [
+          component,
+          await readEnvFile(path.join(TEMPLATE_ENV_DIR, `.env.${component}`)),
+        ]),
+      ),
+    ) as Record<string, Record<string, string>>;
+    const state: State = {
+      target: "latest-main",
+      lockPath: "/tmp/latest-main.json",
+      requiresGitHub: true,
+      versions: presetBundle("latest-main", "abcdef0", "latest-main.json"),
+      overrides: [],
+      scenario: testDefaultScenario({
+        hostChains: [{ key: "host", chainId: "543210", rpcPort: 9650 }],
+      }),
+      completedSteps: [],
+      updatedAt: "2026-03-31T00:00:00.000Z",
+    };
+
+    const rendered = await renderEnvMaps({ discovery: undefined }, stackSpecForState(state), templateEnvs, deriveWallet);
+
+    expect(rendered.componentEnvs["host-node"].HOST_NODE_PORT).toBe("9650");
+    expect(rendered.componentEnvs["host-node"].HOST_NODE_CHAIN_ID).toBe("543210");
+    expect(rendered.componentEnvs["host-sc"].RPC_URL).toBe("http://host-node:9650");
+    expect(rendered.componentEnvs["coprocessor"].RPC_HTTP_URL).toBe("http://host-node:9650");
+    expect(rendered.componentEnvs["kms-connector"].KMS_CONNECTOR_ETHEREUM_URL).toBe("http://host-node:9650");
+    expect(rendered.componentEnvs["test-suite"].RPC_URL).toBe("http://host-node:9650");
+    expect(rendered.componentEnvs["test-suite"].CHAIN_ID_HOST).toBe("543210");
+  });
 });

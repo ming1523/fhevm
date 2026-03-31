@@ -254,10 +254,20 @@ export const renderEnvMaps = async (
   deriveWallet: (mnemonic: string, index: number) => Promise<WalletMaterial>,
 ) => {
   const envs = structuredClone(templateEnvs);
+  const primaryHost = plan.hostChains[0];
   applyTopologyEnv(envs, plan);
   applyBaseRuntimeEnv(envs, state);
   applyCompatEnv(envs, plan);
   applyDiscoveryEnv(envs, state, plan);
+  envs["host-node"].RPC_URL = `http://host-node:${primaryHost.rpcPort}`;
+  envs["host-node"].HOST_NODE_PORT = String(primaryHost.rpcPort);
+  envs["host-node"].HOST_NODE_CHAIN_ID = primaryHost.chainId;
+  envs["host-sc"].RPC_URL = `http://host-node:${primaryHost.rpcPort}`;
+  envs["coprocessor"].RPC_HTTP_URL = `http://host-node:${primaryHost.rpcPort}`;
+  envs["coprocessor"].RPC_WS_URL = `ws://host-node:${primaryHost.rpcPort}`;
+  envs["kms-connector"].KMS_CONNECTOR_ETHEREUM_URL = `http://host-node:${primaryHost.rpcPort}`;
+  envs["test-suite"].RPC_URL = `http://host-node:${primaryHost.rpcPort}`;
+  envs["test-suite"].CHAIN_ID_HOST = primaryHost.chainId;
   const instanceEnvs = await buildInstanceEnvs(envs, plan, deriveWallet);
 
   // Uniform per-chain gateway-sc indexed vars for ALL host chains.

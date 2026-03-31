@@ -57,7 +57,7 @@ Most users should start with `latest-main`.
 
 - fastest local iteration: `./fhevm-cli up --target latest-main --override <group>`
 - full branch validation: `./fhevm-cli up --target latest-main --build`
-- PR e2e: `latest-main --build` + the checked-in `two-of-two` scenario + `test standard` + `test heavy`
+- PR e2e: `latest-main --build` + the checked-in `two-of-two` scenario + `test standard`
 - merge queue: `latest-main` baseline + repo-owned image overrides for components that were actually rebuilt
 
 Use `latest-supported`, network targets, or `sha` when you are reproducing a known supported or deployed bundle rather than validating current mainline behavior.
@@ -300,7 +300,7 @@ When changing runtime flags, env contracts, target semantics, or external compan
 ./fhevm-cli up --target latest-supported
 ./fhevm-cli deploy --target latest-supported
 ./fhevm-cli up --target sha --sha 9587546
-./fhevm-cli up --target latest-supported --resume --from-step relayer
+./fhevm-cli up --resume --from-step relayer
 ./fhevm-cli up --target latest-main --build
 ./fhevm-cli up --target latest-main --scenario two-of-two --build
 ./fhevm-cli up --target latest-supported --override coprocessor

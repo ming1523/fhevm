@@ -55,7 +55,7 @@ cd test-suite/fhevm
 ./fhevm-cli up --target latest-supported --scenario two-of-two-multi-chain
 
 # Resume a failed deploy from a specific step (keeps existing containers/volumes)
-./fhevm-cli up --target latest-supported --resume --from-step kms-connector
+./fhevm-cli up --resume --from-step kms-connector
 
 # Run specific tests (works for both 1/1 and n/t topologies)
 ./fhevm-cli test input-proof
@@ -98,7 +98,7 @@ When specifying individual services, use the short suffix after the group prefix
 If a boot fails mid-way, you can resume from a specific step:
 
 ```sh
-./fhevm-cli up --target latest-supported --resume --from-step kms-connector
+./fhevm-cli up --resume --from-step kms-connector
 ```
 
 Resume steps (in order):
