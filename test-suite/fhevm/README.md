@@ -90,7 +90,7 @@ bun test
 - `logs` follows container output; `--no-follow` prints the tail and exits
 - `pause` / `unpause` pauses or unpauses host or gateway contracts
 - `down` stops the stack, prunes `.fhevm/runtime`, and keeps resumable `.fhevm/state`
-- `clean` removes CLI-owned runtime state
+- `clean` removes CLI-owned runtime state and local override images by default
 - `clean` removes CLI-owned local override images by default
 - `clean --keep-images` preserves them
 
