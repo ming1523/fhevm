@@ -74,12 +74,12 @@ const root = defineCommand({
       },
     }),
     clean: defineCommand({
-      meta: { name: "clean", description: "Stop containers, optionally remove CLI-owned images, and delete .fhevm." },
+      meta: { name: "clean", description: "Stop containers, remove CLI-owned images by default, and delete .fhevm." },
       args: {
-        images: { type: "boolean", description: "Also remove locally built images." },
+        "keep-images": { type: "boolean", description: "Preserve locally built images instead of removing them." },
       },
       async run({ args }) {
-        await clean({ images: asBool(args.images) });
+        await clean({ keepImages: asBool(args["keep-images"]) });
       },
     }),
     status: defineCommand({

@@ -170,6 +170,15 @@ describe("cli", () => {
     expect(output).toContain("first running fhevm container");
   });
 
+  test("prints clean help with keep-images semantics", async () => {
+    const result = await execCli(["clean", "--help"]);
+    const output = normalizeCliOutput(result.stdout);
+    expect(result.code).toBe(0);
+    expect(output).toContain("fhevm-cli clean");
+    expect(output).toContain("--keep-images");
+    expect(output).not.toContain("--images");
+  });
+
   test("resolves logs follow mode from citty's negated boolean", () => {
     expect(resolveLogsFollow({})).toBe(true);
     expect(resolveLogsFollow({ follow: true })).toBe(true);

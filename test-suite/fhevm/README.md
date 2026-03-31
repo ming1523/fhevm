@@ -76,7 +76,7 @@ bun test
 ./fhevm-cli up --target latest-supported
 ./fhevm-cli up --target latest-main --build --dry-run
 ./fhevm-cli test erc20
-./fhevm-cli clean --images
+./fhevm-cli clean
 ```
 
 ## Mental Model
@@ -91,7 +91,8 @@ bun test
 - `pause` / `unpause` pauses or unpauses host or gateway contracts
 - `down` stops the stack, prunes `.fhevm/runtime`, and keeps resumable `.fhevm/state`
 - `clean` removes CLI-owned runtime state
-- `clean --images` also removes CLI-owned local override images
+- `clean` removes CLI-owned local override images by default
+- `clean --keep-images` preserves them
 
 ## Ownership Model
 
@@ -321,7 +322,7 @@ When changing runtime flags, env contracts, target semantics, or external compan
 ./fhevm-cli unpause host
 
 ./fhevm-cli down
-./fhevm-cli clean --images
+./fhevm-cli clean
 ```
 
 ## Local Overrides

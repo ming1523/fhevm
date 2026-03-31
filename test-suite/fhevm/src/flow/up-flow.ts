@@ -1719,12 +1719,12 @@ export const down = async () => {
   await pruneGeneratedRuntimeArtifacts();
 };
 
-/** Stops the stack, optionally removes owned images, and deletes persisted state. */
+/** Stops the stack, removes owned images unless asked to keep them, and deletes persisted state. */
 export const clean = async (options: CleanOptions) => {
   console.log("[clean] start");
   const state = await loadState();
   await down();
-  if (options.images && state?.builtImages?.length) {
+  if (!options.keepImages && state?.builtImages?.length) {
     console.log(`[clean] removing ${state.builtImages.length} owned image${state.builtImages.length === 1 ? "" : "s"}`);
     const failures: string[] = [];
     for (const image of state.builtImages) {

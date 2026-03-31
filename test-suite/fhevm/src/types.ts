@@ -167,7 +167,7 @@ export type UpOptions = {
 };
 
 export type CleanOptions = {
-  images: boolean;
+  keepImages: boolean;
 };
 
 export type TestOptions = {
